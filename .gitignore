@@ -1,0 +1,18 @@
+# Secrets
+.env
+credentials.json
+token.json
+
+# Disposable / regenerated
+.tmp/
+data/outputs/
+
+# Vendored skill content (reproducible from skills-lock.json)
+.agents/
+
+# Python
+__pycache__/
+*.pyc
+
+# OS
+.DS_Store

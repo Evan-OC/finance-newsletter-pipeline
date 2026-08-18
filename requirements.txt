@@ -1,0 +1,8 @@
+anthropic>=0.40.0
+python-dotenv>=1.0.0
+requests>=2.31.0
+yfinance>=0.2.40
+praw>=7.7.1
+sendgrid>=6.11.0
+schedule>=1.2.0
+beautifulsoup4>=4.12.0
