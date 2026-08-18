@@ -150,7 +150,14 @@ def fetch_market_data(ticker: str) -> dict:
 def fetch_fear_greed() -> dict:
     try:
         url = "https://production.dataviz.cnn.io/index/fearandgreed/graphdata"
-        headers = {"User-Agent": "Mozilla/5.0"}
+        # CNN's bot filter 418s a bare "Mozilla/5.0" UA -- needs a full browser-like
+        # UA plus Referer/Accept to pass.
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                           "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Accept": "application/json",
+            "Referer": "https://www.cnn.com/markets/fear-and-greed",
+        }
         resp = requests.get(url, headers=headers, timeout=10)
         resp.raise_for_status()
         data = resp.json()
@@ -184,21 +191,43 @@ def fetch_bond_yields() -> dict:
 
 
 def fetch_earnings_calendar(date: str = None) -> dict:
+    """Fetch today's earnings calendar from Nasdaq's public API (no key required)."""
     if date is None:
         date = datetime.utcnow().strftime("%Y-%m-%d")
+
+    call_time_map = {
+        "time-pre-market": "pre-market",
+        "time-after-hours": "after-hours",
+        "time-not-supplied": "unspecified",
+    }
+
+    def _parse_eps(v):
+        if not v:
+            return None
+        try:
+            return float(str(v).replace("$", "").replace(",", ""))
+        except ValueError:
+            return None
+
     try:
-        import yfinance as yf
-        cal = yf.utils.get_json(f"https://finance.yahoo.com/calendar/earnings?day={date}")
-        rows = cal.get("context", {}).get("dispatcher", {}).get("stores", {}).get("ScreenerResultsStore", {}).get("results", {}).get("rows", [])
+        url = f"https://api.nasdaq.com/api/calendar/earnings?date={date}"
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                           "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Accept": "application/json",
+        }
+        resp = requests.get(url, headers=headers, timeout=10)
+        resp.raise_for_status()
+        rows = (resp.json().get("data") or {}).get("rows") or []
         earnings = [
             {
-                "ticker": r.get("ticker", ""),
-                "company": r.get("companyshortname", ""),
-                "eps_estimate": r.get("epsestimate"),
-                "eps_actual": r.get("epsactual"),
-                "revenue_estimate": r.get("revenueestimate"),
-                "revenue_actual": r.get("revenueactual"),
-                "call_time": r.get("startdatetimetype", ""),
+                "ticker": r.get("symbol", ""),
+                "company": r.get("name", ""),
+                "eps_estimate": _parse_eps(r.get("epsForecast")),
+                "eps_actual": None,
+                "revenue_estimate": None,
+                "revenue_actual": None,
+                "call_time": call_time_map.get(r.get("time", ""), r.get("time", "")),
             }
             for r in rows
         ]
