@@ -30,16 +30,37 @@ def run_agent(
         )
 
         if response.stop_reason == "end_turn":
-            for block in response.content:
-                if hasattr(block, "text"):
-                    text = block.text.strip()
-                    # Extract JSON from markdown code fences if present
-                    if text.startswith("```"):
-                        text = text.split("```")[1]
-                        if text.startswith("json"):
-                            text = text[4:]
-                    return json.loads(text.strip())
-            raise ValueError(f"{agent_name}: no text block in final response")
+            text = "".join(b.text for b in response.content if hasattr(b, "text")).strip()
+
+            # Strip a markdown code fence if present. Line-based (not str.split("```"))
+            # so a degenerate response like a bare "```" doesn't collapse to "".
+            if text.startswith("```"):
+                lines = text.split("\n")
+                if lines[0].startswith("```"):
+                    lines = lines[1:]
+                if lines and lines[-1].strip() == "```":
+                    lines = lines[:-1]
+                text = "\n".join(lines).strip()
+
+            # Tolerate stray prose around the JSON object.
+            if not text.startswith("{"):
+                start, end = text.find("{"), text.rfind("}")
+                if start != -1 and end != -1:
+                    text = text[start:end + 1]
+
+            try:
+                return json.loads(text)
+            except json.JSONDecodeError:
+                pass  # fall through to the retry nudge below
+
+            # Empty, fence-mangled, or malformed JSON -- give the model a chance to
+            # recover instead of crashing the whole agent.
+            messages.append({"role": "assistant", "content": response.content})
+            messages.append({
+                "role": "user",
+                "content": "Your last response was empty or not valid JSON. Return ONLY the JSON object specified in your instructions -- no prose, no markdown code fences.",
+            })
+            continue
 
         if response.stop_reason == "tool_use":
             messages.append({"role": "assistant", "content": response.content})
