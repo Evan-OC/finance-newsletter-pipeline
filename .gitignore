@@ -10,6 +10,9 @@ data/outputs/
 # Vendored skill content (reproducible from skills-lock.json)
 .agents/
 
+# Local Claude Code tooling state
+.claude/
+
 # Python
 __pycache__/
 *.pyc

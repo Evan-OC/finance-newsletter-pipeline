@@ -15,7 +15,7 @@ TOOL_FETCH_NEWS = {
         "type": "object",
         "properties": {
             "query": {"type": "string", "description": "Search query (e.g. 'S&P 500', 'earnings', 'Fed')"},
-            "days_back": {"type": "integer", "description": "How many days back to search (default 1)", "default": 1},
+            "days_back": {"type": "integer", "description": "How many days back to search (default 2)", "default": 2},
             "num_results": {"type": "integer", "description": "Max articles to return (default 10)", "default": 10},
         },
         "required": ["query"],
@@ -71,7 +71,7 @@ ALL_TOOLS = [TOOL_FETCH_NEWS, TOOL_FETCH_MARKET_DATA, TOOL_FETCH_FEAR_GREED, TOO
 
 # ── Implementations ───────────────────────────────────────────────────────────
 
-def fetch_news(query: str, days_back: int = 1, num_results: int = 10) -> dict:
+def fetch_news(query: str, days_back: int = 2, num_results: int = 10) -> dict:
     if not NEWSAPI_KEY:
         return {"error": "NEWSAPI_KEY not set", "articles": []}
 
@@ -102,25 +102,47 @@ def fetch_news(query: str, days_back: int = 1, num_results: int = 10) -> dict:
     return {"query": query, "articles": articles}
 
 
+def _fetch_yahoo_quote(ticker: str) -> dict:
+    """
+    Fetch latest price/change data via Yahoo Finance's public chart API using a plain
+    `requests` call. yfinance's default HTTP client (curl_cffi, used to spoof a browser
+    TLS fingerprint and dodge Yahoo's anti-bot checks) gets its connections reset in
+    sandboxed network environments that require egress through an HTTPS_PROXY, since
+    curl_cffi opens raw sockets that bypass the usual requests/urllib proxy handling.
+    Calling the same endpoint yfinance uses internally, but through plain `requests`
+    (which does honor HTTPS_PROXY), avoids that failure mode.
+    """
+    import urllib.parse
+
+    encoded = urllib.parse.quote(ticker, safe="")
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded}"
+    resp = requests.get(
+        url,
+        params={"range": "5d", "interval": "1d"},
+        headers={"User-Agent": "Mozilla/5.0"},
+        timeout=10,
+    )
+    resp.raise_for_status()
+    result = resp.json()["chart"]["result"][0]
+    meta = result["meta"]
+    price = meta.get("regularMarketPrice")
+    prev_close = meta.get("chartPreviousClose")
+    if price is None or prev_close is None:
+        raise ValueError(f"missing price data for {ticker}")
+    change = price - prev_close
+    change_pct = (change / prev_close) * 100 if prev_close else 0.0
+    return {
+        "price": round(price, 2),
+        "change": round(change, 2),
+        "change_pct": round(change_pct, 2),
+        "volume": int(meta.get("regularMarketVolume") or 0),
+    }
+
+
 def fetch_market_data(ticker: str) -> dict:
     try:
-        import yfinance as yf
-        t = yf.Ticker(ticker)
-        info = t.fast_info
-        hist = t.history(period="2d")
-        if len(hist) < 2:
-            return {"ticker": ticker, "error": "insufficient history"}
-        prev_close = float(hist["Close"].iloc[-2])
-        current = float(hist["Close"].iloc[-1])
-        change = current - prev_close
-        change_pct = (change / prev_close) * 100
-        return {
-            "ticker": ticker,
-            "price": round(current, 2),
-            "change": round(change, 2),
-            "change_pct": round(change_pct, 2),
-            "volume": int(hist["Volume"].iloc[-1]),
-        }
+        quote = _fetch_yahoo_quote(ticker)
+        return {"ticker": ticker, **quote}
     except Exception as e:
         return {"ticker": ticker, "error": str(e)}
 
@@ -144,7 +166,7 @@ def fetch_fear_greed() -> dict:
 
 
 def fetch_bond_yields() -> dict:
-    """Fetch 2Y, 10Y, 30Y Treasury yields and VIX via yfinance."""
+    """Fetch 2Y, 10Y, 30Y Treasury yields and VIX via Yahoo's chart API (see _fetch_yahoo_quote)."""
     tickers = {
         "2Y_yield": "^IRX",   # 13-week proxy; close enough
         "10Y_yield": "^TNX",
@@ -152,20 +174,12 @@ def fetch_bond_yields() -> dict:
         "VIX": "^VIX",
     }
     result = {}
-    try:
-        import yfinance as yf
-        for label, sym in tickers.items():
-            try:
-                t = yf.Ticker(sym)
-                hist = t.history(period="2d")
-                if len(hist) >= 1:
-                    val = round(float(hist["Close"].iloc[-1]), 2)
-                    prev = round(float(hist["Close"].iloc[-2]), 2) if len(hist) >= 2 else val
-                    result[label] = {"value": val, "change": round(val - prev, 2)}
-            except Exception as e:
-                result[label] = {"error": str(e)}
-    except Exception as e:
-        return {"error": str(e)}
+    for label, sym in tickers.items():
+        try:
+            quote = _fetch_yahoo_quote(sym)
+            result[label] = {"value": quote["price"], "change": quote["change"]}
+        except Exception as e:
+            result[label] = {"error": str(e)}
     return result
 
 

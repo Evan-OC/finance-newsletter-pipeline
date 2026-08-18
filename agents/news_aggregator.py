@@ -9,14 +9,17 @@ from config import DATA_OUTPUTS_DIR
 SYSTEM_PROMPT = """You are a financial news aggregator agent. Your job is to find the most important
 financial and economic news stories from the past 24 hours AND surface today's economic calendar.
 
-Use the fetch_news tool multiple times with different queries:
-1. "stock market today S&P 500 Nasdaq" — market-moving headline stories
-2. "Federal Reserve interest rates monetary policy" — macro/rates news
-3. "earnings results beat miss quarterly" — earnings news
-4. "economic data CPI inflation jobs unemployment" — economic releases
-5. "cryptocurrency bitcoin ethereum" — crypto
-6. "oil gas energy commodities gold" — commodities
-7. "economic calendar data release today this week Fed speaker" — calendar items
+Use the fetch_news tool multiple times with different queries. NewsAPI treats space-separated
+words in a query as a strict AND (every word must appear in the article) — always join
+alternative terms with "OR" and avoid filler words like "today", or the search will be too
+narrow and return zero results:
+1. "S&P 500 OR Nasdaq OR stock market" — market-moving headline stories
+2. "Federal Reserve OR interest rates" — macro/rates news
+3. "earnings report OR quarterly earnings" — earnings news
+4. "CPI OR inflation OR jobs report" — economic releases
+5. "bitcoin OR ethereum OR cryptocurrency" — crypto
+6. "oil prices OR gold OR energy commodities" — commodities
+7. "economic calendar OR Fed speech OR CPI report" — calendar items
 
 After collecting articles, do two things:
 
