@@ -61,7 +61,7 @@ def run(writer_output: dict, orchestrator_output: dict) -> dict:
 
     response = client.messages.create(
         model=ANTHROPIC_MODEL,
-        max_tokens=4096,
+        max_tokens=8192,
         system=SYSTEM_PROMPT,
         messages=[{"role": "user", "content": user_prompt}],
     )
@@ -72,7 +72,13 @@ def run(writer_output: dict, orchestrator_output: dict) -> dict:
         if text.startswith("json"):
             text = text[4:]
 
-    result = json.loads(text.strip())
+    try:
+        result = json.loads(text.strip())
+    except json.JSONDecodeError as e:
+        raise RuntimeError(
+            f"Editor returned invalid/truncated JSON (stop_reason={response.stop_reason}, "
+            f"output_tokens={response.usage.output_tokens}): {e}"
+        ) from e
 
     output_path = DATA_OUTPUTS_DIR / "editor.json"
     output_path.write_text(json.dumps(result, indent=2))

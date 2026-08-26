@@ -85,7 +85,7 @@ will include an error field; orchestrator handles gracefully.
 **API rate limits**:
 - NewsAPI free tier: 100 requests/day. With 3 agents × 2-3 queries each = ~9 requests/run. Fine.
 - yfinance: no hard rate limit but avoid rapid repeat calls. The 10 ticker fetches per run is fine.
-- Anthropic: watch token usage — each agent uses up to 4096 tokens output + input.
+- Anthropic: orchestrator/writer/editor use up to 8192 output tokens (raised from 4096 — see below).
 
 **JSON parse failures**: If an agent returns malformed JSON, `run_agent()` in `base.py` will raise
 `json.JSONDecodeError`. The orchestrator's `_run_specialists()` catches per-agent exceptions and
@@ -108,3 +108,12 @@ send_email('Daily Finance Brief — resend', markdown_to_html(md))
 - Yahoo Finance earnings calendar via `yf.utils.get_json` is unofficial and may break on yfinance
   updates. If it fails, earnings_analyst falls back to news-only mode.
 - The `schedule` library uses local system time; if running on a server set `TZ=America/New_York`.
+- **max_tokens truncation (found 2026-08-26)**: `orchestrator.py`, `writer.py`, and `editor.py` each
+  called the API with `max_tokens=4096`. Their JSON outputs (structured plan / full ~1000-word
+  newsletter wrapped in JSON / fact-checked newsletter + metadata) can exceed that, so the model's
+  response gets cut off mid-string and `json.loads()` raises `JSONDecodeError: Unterminated string`.
+  Fixed by raising `max_tokens` to 8192 in all three agents; also wrapped the `json.loads()` calls
+  so a future truncation raises a clear error including `stop_reason` and `output_tokens` instead of
+  a bare `JSONDecodeError`. If this recurs even at 8192, consider streaming or splitting the
+  newsletter body out of the JSON envelope (e.g. editor returns markdown as a separate field/file
+  rather than escaped inside JSON).
